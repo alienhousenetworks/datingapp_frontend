@@ -2458,7 +2458,7 @@ export default function CallManager({ user, debug }) {
         const callTypeLower = (msg.call_type || "").toLowerCase();
         callTypeRef.current = callTypeLower;
         setCallType(callTypeLower);
-        setCallerEmail(msg.caller_email || "Someone");
+        setCallerEmail(msg.caller_name || "Someone");
         setCallState("incoming");
         startRingTimeout(
           (msg.ring_timeout_seconds ? Number(msg.ring_timeout_seconds) * 1000 : null) ||

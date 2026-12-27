@@ -1,8 +1,5 @@
 // ── API CONFIG ────────────────────────────────────────────────────────────────
-export const BASE_URL = 
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_API_V1_URL : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_API_V1_URL : null) ||
-  "https://testapi.spycenow.com/api/v1";
+export { BASE_URL } from "../config";
 
 export const authHeaders = () => ({
   "Content-Type": "application/json",

@@ -2,27 +2,39 @@
 // api/index.js  —  Central API layer for Dating App Frontend
 // ============================================================
 
-// Support both Create React App (REACT_APP_) and Vite (VITE_) environment configurations
-export const API_BASE_URL = 
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_API_BASE_URL : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_API_BASE_URL : null) ||
-  "https://testapi.spycenow.com";
+import {
+  API_BASE_URL,
+  BASE_URL,
+  API_V2_URL,
+  APP_VERSION,
+  WS_BASE,
+} from "../config";
 
-export const BASE_URL = 
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_API_V1_URL : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_API_V1_URL : null) ||
-  "https://testapi.spycenow.com/api/v1";
+export { API_BASE_URL, BASE_URL, API_V2_URL, APP_VERSION, WS_BASE };
 
-/** FastAPI discovery feed base (GET /api/v2/feed). */
-export const API_V2_URL =
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_API_V2_URL : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_API_V2_URL : null) ||
-  `${API_BASE_URL}/api/v2`;
-
-export const APP_VERSION =
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_VERSION : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_APP_VERSION : null) ||
-  "1.0.0";
+// One id per browser, so limits and "log out this device" do not hit everybody.
+const DEVICE_KEY = "spyce_device_id";
+let _memoryDeviceId = "";
+export const getDeviceId = () => {
+  try {
+    const saved = localStorage.getItem(DEVICE_KEY);
+    if (saved) return saved;
+  } catch {
+    /* storage blocked: keep the id for this page only */
+  }
+  if (!_memoryDeviceId) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    _memoryDeviceId = `web-${Array.from(bytes, (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("")}`;
+  }
+  try {
+    localStorage.setItem(DEVICE_KEY, _memoryDeviceId);
+  } catch {
+    /* ignore */
+  }
+  return _memoryDeviceId;
+};
 
 // ─── Token helpers ───────────────────────────────────────────
 export const getAccessToken = () => localStorage.getItem("access_token");
@@ -34,6 +46,14 @@ export const saveTokens = (access, refresh) => {
 export const clearTokens = () => {
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
+  try {
+    // Unsent messages belong to the account that wrote them.
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("chat_draft_"))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
 };
 
 // ─── Default headers ─────────────────────────────────────────
@@ -45,6 +65,8 @@ export const authHeaders = () => ({
 // ─── Single-flight refresh (prevents ROTATE_REFRESH_TOKENS race → 401 storm)
 let _refreshInFlight = null;
 let _redirectingToLogin = false;
+// True only when the server refused the refresh token (not when offline).
+let _refreshRefused = false;
 
 const getErrorMessage = (errorData, status) => {
   if (!errorData) return `HTTP error! status: ${status}`;
@@ -82,6 +104,7 @@ export async function refreshAccessToken() {
   _refreshInFlight = (async () => {
     try {
       const refresh = getRefreshToken();
+      _refreshRefused = !refresh;
       if (!refresh) return false;
 
       const res = await fetch(`${BASE_URL}/token/refresh/`, {
@@ -98,9 +121,7 @@ export async function refreshAccessToken() {
       }
 
       // Invalid/blacklisted/expired refresh — session is dead
-      if (res.status === 401 || res.status === 403) {
-        return false;
-      }
+      _refreshRefused = res.status === 401 || res.status === 403;
       return false;
     } catch {
       return false;
@@ -193,6 +214,11 @@ async function apiFetch(path, options = {}) {
       }
       return retryRes;
     }
+    if (!_refreshRefused) {
+      const err = new Error("Could not reach the server. Please try again.");
+      err.status = 0;
+      throw err;
+    }
     forceLogoutToLogin();
     const err = new Error("Session expired. Please log in again.");
     err.status = 401;
@@ -253,7 +279,7 @@ async function fetchOptionsCached(path, cacheKey, ttlMs = 60 * 60 * 1000) {
 // ============================================================
 export const authAPI = {
   // Step 1: Request OTP
-  requestOTP: async (email, device_id = "web-device") => {
+  requestOTP: async (email, device_id = getDeviceId()) => {
     const res = await fetch(`${BASE_URL}/auth/register/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -263,7 +289,7 @@ export const authAPI = {
   },
 
   // Step 2: Verify OTP → get tokens
-  verifyOTP: async (email, otp, device_id = "web-device") => {
+  verifyOTP: async (email, otp, device_id = getDeviceId()) => {
     const res = await fetch(`${BASE_URL}/auth/otp/verify/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -276,7 +302,7 @@ export const authAPI = {
     return { ok: res.ok, data };
   },
 
-  resendOTP: async (email, device_id = "web-device") => {
+  resendOTP: async (email, device_id = getDeviceId()) => {
     const res = await fetch(`${BASE_URL}/auth/otp/resend/`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-App-Version": APP_VERSION },
@@ -286,12 +312,30 @@ export const authAPI = {
   },
 
   // Logout (blacklists refresh token)
+  // Always ends the session in this browser, also without internet.
   logout: async () => {
-    await apiFetch("/auth/logout/", {
-      method: "POST",
-      body: JSON.stringify({ refresh: getRefreshToken() }),
-    });
+    const access = getAccessToken();
+    const refresh = getRefreshToken();
     clearTokens();
+    if (!refresh) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      await fetch(`${BASE_URL}/auth/logout/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-App-Version": APP_VERSION,
+          ...(access ? { Authorization: `Bearer ${access}` } : {}),
+        },
+        body: JSON.stringify({ refresh }),
+        signal: controller.signal,
+      });
+    } catch {
+      /* offline: the tokens are already gone from this browser */
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   // Get short-lived WebSocket ticket
@@ -1010,11 +1054,6 @@ export const confessionRequestAPI = {
 // ============================================================
 // WEBSOCKET helpers
 // ============================================================
-export const WS_BASE = 
-  (typeof process !== "undefined" && process.env ? process.env.REACT_APP_WS_URL : null) ||
-  (typeof import.meta !== "undefined" && import.meta.env ? import.meta.env.VITE_WS_URL : null) ||
-  "wss://testapi.spycenow.com/ws";
-
 export const wsURL = {
   chat: (conversationId, ticket) =>
     `${WS_BASE}/chat/${conversationId}/?ticket=${ticket}`,

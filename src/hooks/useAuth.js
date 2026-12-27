@@ -22,8 +22,7 @@ export default function useAuth() {
         setStep("otp");
       }
     } catch {
-      setMsg("Demo mode — use any 6-digit code");
-      setStep("otp");
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -54,15 +53,7 @@ export default function useAuth() {
         }
       }
     } catch {
-      // Offline / Demo fallback
-      const demo = {
-        id: "demo-user",
-        email: email || "demo@spyce.com",
-        name: "Demo User",
-        is_new: false,
-      };
-      setUser(demo);
-      onLogin?.(demo);
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -108,12 +99,17 @@ export default function useAuth() {
   };
 
   const logout = async () => {
-    await authAPI.logout();
-    clearTokens();
+    try {
+      await authAPI.logout();
+    } finally {
+      clearTokens();
+    }
     setUser(null);
     setStep("email");
     setEmail("");
     setOtp("");
+    setError("");
+    setMsg("");
   };
 
   return {

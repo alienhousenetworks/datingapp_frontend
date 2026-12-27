@@ -9,6 +9,13 @@ Payments here may use a Razorpay placeholder for testing. Real billing is **Goog
 
 ---
 
+## Server address
+
+`REACT_APP_API_BASE_URL` chooses the server (see `src/config.js`). Without it a
+production build uses the live server and `npm start` uses the test server.
+
+---
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

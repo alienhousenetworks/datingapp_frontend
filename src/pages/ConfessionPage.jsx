@@ -66,6 +66,7 @@ export default function ConfessionPage() {
   const [text, setText] = useState("");
   const [moodTag, setMoodTag] = useState("");
   const [moodTags, setMoodTags] = useState([]);
+  const [activeFilter, setActiveFilter] = useState("ALL");
   const [posting, setPosting] = useState(false);
   const [toast, setToast] = useState("");
   const [related, setRelated] = useState(new Set());
@@ -362,6 +363,11 @@ export default function ConfessionPage() {
     }
   };
 
+  const visibleConfessions =
+    activeFilter === "ALL"
+      ? confessions
+      : confessions.filter((c) => c.mood_tag === activeFilter);
+
   return (
     <div style={s.page} className={confessionStyles.page}>
       <div style={s.header} className={confessionStyles.header}>
@@ -373,7 +379,7 @@ export default function ConfessionPage() {
         </div>
         <div style={s.headerRight} className={confessionStyles.headerRight}>
           <div style={s.filters} className={confessionStyles.filters}>
-            {MOODS.map((m) => (
+            {["ALL", ...moodTags.map((t) => t.value)].map((m) => (
               <button
                 key={m}
                 style={{
@@ -389,7 +395,7 @@ export default function ConfessionPage() {
                 }}
                 onClick={() => setActiveFilter(m)}
               >
-                {m === "ALL" ? "✨ All" : m.toLowerCase()}
+                {m === "ALL" ? "✨ All" : m.replace(/_/g, " ").toLowerCase()}
               </button>
             ))}
           </div>
@@ -482,18 +488,20 @@ export default function ConfessionPage() {
       <div style={s.feed} className={confessionStyles.feed}>
         {loading ? (
           [1, 2, 3, 4].map((i) => <div key={i} style={s.skeleton} />)
-        ) : confessions.length === 0 ? (
+        ) : visibleConfessions.length === 0 ? (
           <div style={s.empty}>
             <div style={{ fontSize: 48 }}>🤫</div>
             <p style={{ color: "var(--dark-300)", marginTop: 12 }}>
-              No confessions nearby. Be the first.
+              {activeFilter === "ALL"
+                ? "No confessions nearby. Be the first."
+                : "No confessions with this mood right now."}
             </p>
             <button style={s.composeBtn} onClick={() => setComposing(true)}>
               Write one
             </button>
           </div>
         ) : (
-          confessions.map((c) => {
+          visibleConfessions.map((c) => {
             const color = MOOD_COLORS[c.mood_tag] || "#6B7280";
             const hasRelated = related.has(c.id);
 
@@ -817,7 +825,14 @@ const s = {
   },
   sub: { fontSize: 12, color: "var(--dark-400)", marginTop: 4 },
   headerRight: { display: "flex", alignItems: "center", gap: 10 },
-  filters: { display: "flex", gap: 6 },
+  filters: { display: "flex", flexWrap: "wrap", gap: 6 },
+  filterChip: {
+    padding: "6px 12px",
+    borderRadius: 16,
+    fontSize: 12,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  },
   filterBtn: {
     padding: "6px 12px",
     borderRadius: 20,

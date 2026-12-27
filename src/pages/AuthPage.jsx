@@ -137,11 +137,6 @@ export default function AuthPage({ auth, onLogin }) {
           )}
 
           {error && <p className={styles.error}>{error}</p>}
-
-          <p className={styles.demoNote}>
-            💡 Demo mode: backend offline? Just click the button — it'll skip to
-            the app.
-          </p>
         </div>
       </div>
     </div>
